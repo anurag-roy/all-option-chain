@@ -3,7 +3,7 @@ import { memo, useMemo } from 'react';
 import { DataTable } from './data-table';
 
 export const OptionsTable = memo(function OptionsTable() {
-  const { optionChainData, entryValue, rowCount } = useWebSocketContext();
+  const { chainStatus, optionChainData, entryValue, rowCount } = useWebSocketContext();
 
   const allRows = useMemo(() => Object.values(optionChainData), [optionChainData]);
 
@@ -11,7 +11,9 @@ export const OptionsTable = memo(function OptionsTable() {
 
   const emptyMessage = useMemo(() => {
     if (allRows.length === 0 && rowCount === 0) {
-      return 'Apply a filter to load the option chain.';
+      return chainStatus === 'ready'
+        ? 'No strikes match the current filters.'
+        : 'Apply a filter to load the option chain.';
     }
     if (allRows.length === 0 && rowCount > 0) {
       return 'Server loaded instruments but no data reached the client yet. Try reapplying the filter.';
@@ -20,7 +22,7 @@ export const OptionsTable = memo(function OptionsTable() {
       return `${allRows.length} instruments loaded, but none have sell value ≥ entry value (${entryValue}). On market holidays bids are often 0 — try lowering entry value to 0.`;
     }
     return 'No results.';
-  }, [allRows.length, data.length, entryValue, rowCount]);
+  }, [allRows.length, chainStatus, data.length, entryValue, rowCount]);
 
   const summaryText =
     allRows.length > 0

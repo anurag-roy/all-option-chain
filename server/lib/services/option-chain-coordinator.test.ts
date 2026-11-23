@@ -149,10 +149,15 @@ describe('closing-session option-chain protection', () => {
   it('freezes the last pre-cutoff LTP, removes both sides of the band and keeps option bids live', async () => {
     setTime('15:35:00.500');
     await coordinator.applyFilter(closingFilter);
-    expect(tokens()).toEqual([10, 11, 12, 13, 14, 15, 16, 17]);
+    expect(tokens()).toEqual([10, 11, 14, 15]);
+    expect(mocks.subscriptions).toHaveBeenLastCalledWith('option-chain', {
+      full: [10, 11, 12, 13, 14, 15, 16, 17],
+      ltp: [1],
+    });
 
     await vi.advanceTimersByTimeAsync(500);
     expect(tokens()).toEqual([10, 11, 14, 15]);
+    expect(mocks.subscriptions).toHaveBeenLastCalledWith('option-chain', { full: [10, 11, 14, 15], ltp: [1] });
     equityTick(104);
     optionTick(14, 10, 1.5);
     await vi.advanceTimersByTimeAsync(500);
@@ -226,7 +231,7 @@ describe('closing-session option-chain protection', () => {
     expect(coordinator.getStatus()).toMatchObject({ rowCount: 2, visibleRowCount: 2 });
   });
 
-  it('removes the exclusion after 15:40:00 and resumes using prices received during the freeze', async () => {
+  it('resumes using live prices and the regular strike cutoff after 15:40:00', async () => {
     setTime('15:35:00.500');
     await coordinator.applyFilter(closingFilter);
     setTime('15:35:01');
@@ -237,8 +242,8 @@ describe('closing-session option-chain protection', () => {
     expect(tokens()).toEqual([10, 11, 14, 15]);
     setTime('15:40:00.001');
     await vi.advanceTimersByTimeAsync(500);
-    expect(tokens()).toEqual([10, 11, 12, 14, 15, 17]);
-    expect(coordinator.getSnapshot()[14]?.underlyingLtp).toBe(104);
+    expect(tokens()).toEqual([10, 11, 12, 15, 17]);
+    expect(coordinator.getSnapshot()[15]?.underlyingLtp).toBe(104);
   });
 
   it('resets the freeze for the following day', async () => {
@@ -286,7 +291,33 @@ describe('live option-chain membership', () => {
     await coordinator.applyFilter(filter);
     mocks.minutes = 25;
     await vi.advanceTimersByTimeAsync(500);
-    expect(tokens()).toEqual([10, 11, 14, 15, 16, 17]);
+    expect(mocks.subscriptions).toHaveBeenLastCalledWith('option-chain', {
+      full: [10, 11, 14, 15, 16, 17],
+      ltp: [1],
+    });
+    expect(tokens()).toEqual([10, 11, 14, 15]);
+  });
+
+  it('keeps processing hidden strikes and republishes them when they cross the cutoff', async () => {
+    const updates = vi.fn();
+    coordinator.onUpdate(updates);
+    await coordinator.applyFilter({ ...filter, sdMultiplier: 0 });
+    expect(tokens()).toEqual([10, 11, 14, 15]);
+    expect(coordinator.getStatus()).toMatchObject({ rowCount: 4, visibleRowCount: 4 });
+    mocks.quotes.mockClear();
+
+    optionTick(16, 10, 1.5);
+    equityTick(99.5);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(coordinator.getSnapshot()[16]).toMatchObject({ bid: 1.5, underlyingLtp: 99.5 });
+    expect(updates.mock.lastCall![0][16]).toMatchObject({ bid: 1.5 });
+    expect(coordinator.getStatus()).toMatchObject({ rowCount: 5, visibleRowCount: 5 });
+
+    equityTick(100);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(updates.mock.lastCall![0][16]).toBeUndefined();
+    expect(coordinator.getStatus()).toMatchObject({ rowCount: 4, visibleRowCount: 4 });
+    expect(mocks.quotes).toHaveBeenCalledExactlyOnceWith(['NFO:TESTPE100']);
   });
 
   it('retains the applied SD multiplier during live selection', async () => {
@@ -345,6 +376,8 @@ describe('live option-chain membership', () => {
     equityTick(100);
     pending.resolve(quotes);
     await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.subscriptions).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(500);
     expect(tokens()).toEqual([10, 11, 14, 15]);
   });
 
@@ -355,10 +388,10 @@ describe('live option-chain membership', () => {
     equityTick(104);
     await vi.advanceTimersByTimeAsync(500);
     await coordinator.applyFilter({ ...filter, sdMultiplier: 0 });
-    expect(tokens()).toEqual([10, 11, 12, 13, 14, 15, 16, 17]);
+    expect(tokens()).toEqual([10, 11, 14, 15]);
     pending.resolve(quotes);
     await vi.advanceTimersByTimeAsync(0);
-    expect(tokens()).toEqual([10, 11, 12, 13, 14, 15, 16, 17]);
+    expect(tokens()).toEqual([10, 11, 14, 15]);
     expect(coordinator.getStatus().filter?.sdMultiplier).toBe(0);
   });
 
@@ -367,7 +400,7 @@ describe('live option-chain membership', () => {
     mocks.quotes.mockRejectedValueOnce(new Error('temporary quote failure'));
     equityTick(104);
     await vi.advanceTimersByTimeAsync(500);
-    expect(tokens()).toEqual([10, 11, 14, 15]);
+    expect(tokens()).toEqual([10, 11, 15]);
     await vi.advanceTimersByTimeAsync(500);
     expect(tokens()).toEqual([10, 11, 12, 15, 17]);
   });
@@ -407,7 +440,7 @@ describe('live option-chain membership', () => {
     });
     equityTick(104);
     await vi.advanceTimersByTimeAsync(500);
-    expect(tokens()).toEqual([10, 11, 14, 15]);
+    expect(tokens()).toEqual([10, 11, 15]);
     await vi.advanceTimersByTimeAsync(500);
     expect(tokens()).toEqual([10, 11, 12, 15, 17]);
   });
@@ -423,6 +456,6 @@ describe('live option-chain membership', () => {
     pending.resolve(quotes);
     await vi.advanceTimersByTimeAsync(0);
     expect(mocks.subscriptions).not.toHaveBeenCalled();
-    expect(tokens()).toEqual([10, 11, 14, 15]);
+    expect(tokens()).toEqual([10, 11, 15]);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ClosingSession, isWithinClosingBand } from './closing-session';
+import { ClosingSession } from './closing-session';
 
 const at = (time: string, day = '2026-10-27') => new Date(`${day}T${time}+05:30`);
 
@@ -44,17 +44,5 @@ describe('closing-session LTP freeze', () => {
     const live = new Map([['TEST', 100]]);
     expect(session.getPrices(live, new Date('2026-10-27T10:05:00.999Z')).frozen).toBe(false);
     expect(session.getPrices(live, new Date('2026-10-27T10:05:01.000Z')).frozen).toBe(true);
-  });
-});
-
-describe('closing strike exclusion band', () => {
-  it.each([
-    [97.49, false],
-    [97.5, true],
-    [100, true],
-    [102.5, true],
-    [102.51, false],
-  ])('excludes strike %s around an LTP of 100: %s', (strike, expected) => {
-    expect(isWithinClosingBand(strike, 100)).toBe(expected);
   });
 });

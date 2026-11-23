@@ -163,6 +163,9 @@ Sigma bounds and Black-Scholes delta use **NSE trading minutes**, not working da
 - **`N`** — market minutes from now until expiry (60s cache TTL; decays during the session)
 - **Delta** uses year fraction `N / T`; sigma formulas use `sqrt(T / N)` as before
 
+The table hides option rows with a strike position below **2.5%** throughout the day. Eligible contracts still update
+in the background when hidden by this cutoff.
+
 From **15:35:01 through 15:40:00 IST each day**, the option chain freezes each stock's underlying LTP at its latest
 available value before the cutoff. Both CE and PE strikes within **97.5%–102.5%** of that frozen value (including
 the boundaries) are excluded, even if they pass the other filters. Option bids and OI continue updating. The freeze

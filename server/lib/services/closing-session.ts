@@ -31,8 +31,3 @@ export class ClosingSession {
     return { ltps: this.frozenLtps, frozen: true };
   }
 }
-
-/** Include both +/-2.5% boundaries, without rounding them to option strikes. */
-export function isWithinClosingBand(strike: number, ltp: number): boolean {
-  return strike * 1000 >= ltp * 975 && strike * 1000 <= ltp * 1025;
-}

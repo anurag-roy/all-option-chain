@@ -1,10 +1,15 @@
 import { calculateDelta } from '@server/lib/calculators/delta';
-import { calculateReturnValue, calculateSellValue, calculateStrikePosition } from '@server/lib/calculators/returns';
+import {
+  calculateReturnValue,
+  calculateSellValue,
+  calculateStrikePosition,
+  isWithinStrikePositionBand,
+} from '@server/lib/calculators/returns';
 import { calculateSd, calculateSigmaN, calculateSigmaX, calculateSigmaXi } from '@server/lib/calculators/sigma';
 import { logger } from '@server/lib/logger';
 import { accessToken } from '@server/lib/services/access-token';
 import { ensureTodayNseBans, getBannedNames } from '@server/lib/services/bans-service';
-import { ClosingSession, isWithinClosingBand } from '@server/lib/services/closing-session';
+import { ClosingSession } from '@server/lib/services/closing-session';
 import {
   getEquityByName,
   getFuturesForName,
@@ -266,7 +271,7 @@ export class OptionChainCoordinator {
       const ltp = selectionLtps.get(symbol) ?? 0;
       if (ltp <= 0) return [];
       return planInstrumentsForSymbol(symbol, filter.expiry, filter.sdMultiplier, options, futures, ltp).filter(
-        (instrument) => !frozen || !isWithinClosingBand(instrument.strike!, ltp)
+        (instrument) => !frozen || !isWithinStrikePositionBand(instrument.strike!, ltp, true)
       );
     });
   }
@@ -365,7 +370,9 @@ export class OptionChainCoordinator {
   private getEligibleRows(): InternalRow[] {
     const { ltps, frozen } = this.closingSession.getPrices(this.equityLtps);
     return [...this.rows.values()].filter(
-      (row) => !frozen || !isWithinClosingBand(row.strike, ltps.get(row.name) ?? row.underlyingLtp)
+      (row) =>
+        !isWithinStrikePositionBand(row.strike, row.underlyingLtp) &&
+        (!frozen || !isWithinStrikePositionBand(row.strike, ltps.get(row.name) ?? row.underlyingLtp, true))
     );
   }
 

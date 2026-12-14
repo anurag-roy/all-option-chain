@@ -3,6 +3,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import type { OptionChainRow } from '../../types/option-chain';
 import { DataTableColumnHeader } from './column-header';
 import { RowOrderAction } from './order-action';
+import { SelectionScore } from './selection-score';
 
 const green = 'bg-emerald-50/60 text-emerald-800 ring-emerald-100 dark:bg-emerald-900/10 dark:text-emerald-500';
 const red = 'bg-red-50/60 text-red-800 ring-red-100 dark:bg-red-900/10 dark:text-red-500';
@@ -10,15 +11,15 @@ const red = 'bg-red-50/60 text-red-800 ring-red-100 dark:bg-red-900/10 dark:text
 export const DEFAULT_DELTA_FILTER = 5;
 
 const deltaColumnFilterFn: ColumnDef<OptionChainRow>['filterFn'] = (row, _columnId, filterValue) => {
-  const threshold =
-    typeof filterValue === 'number' && !Number.isNaN(filterValue) ? filterValue : DEFAULT_DELTA_FILTER;
-  const { delta } = row.original;
+  const threshold = typeof filterValue === 'number' && !Number.isNaN(filterValue) ? filterValue : DEFAULT_DELTA_FILTER;
+  const { delta, selectionScore, selectionScoreHeld } = row.original;
+  const absolute = selectionScoreHeld ? selectionScore?.absoluteDelta : Math.abs(delta);
 
-  if (delta == null || Number.isNaN(delta)) {
+  if (absolute == null || !Number.isFinite(absolute)) {
     return false;
   }
 
-  return Math.abs(delta * 100) < threshold;
+  return absolute * 100 < threshold;
 };
 
 export const columns: ColumnDef<OptionChainRow>[] = [
@@ -155,8 +156,28 @@ export const columns: ColumnDef<OptionChainRow>[] = [
     header: 'Sell Value',
     cell: ({ row }) => <div className='p-2 pr-4'>{row.original.sellValue.toFixed(2)}</div>,
   },
+  {
+    id: 'selectionScore',
+    accessorFn: (row) => row.selectionScore?.total ?? undefined,
+    header: ({ column }) => <DataTableColumnHeader column={column} title='Score' />,
+    cell: ({ row }) => <SelectionScore row={row.original} />,
+    sortUndefined: 'last',
+    sortingFn: (a, b) =>
+      a.getValue<number>('selectionScore') - b.getValue<number>('selectionScore') ||
+      a.original.returnValue - b.original.returnValue ||
+      b.original.tradingsymbol.localeCompare(a.original.tradingsymbol),
+  },
 ];
 
-export const numericCols = ['ltp', 'bid', 'returnValue', 'strikePosition', 'sellValue', 'sigmaXI', 'delta'];
+export const numericCols = [
+  'ltp',
+  'bid',
+  'selectionScore',
+  'returnValue',
+  'strikePosition',
+  'sellValue',
+  'sigmaXI',
+  'delta',
+];
 
 export const fillHeightCols = ['returnValue', 'strikePosition'];

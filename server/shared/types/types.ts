@@ -1,3 +1,5 @@
+import type { OptionSelectionDisplayScore } from './option-selection';
+
 export type OptionType = 'CE' | 'PE';
 
 export type MarginStatus = 'loading' | 'ready' | 'error' | 'unavailable';
@@ -30,6 +32,8 @@ export type OptionChainRow = {
   marginStatus: MarginStatus;
   gainLossPercent?: number;
   strikePositionChange?: number;
+  selectionScore?: OptionSelectionDisplayScore;
+  selectionScoreHeld?: { buyerPrice: number; sellValue: number };
 };
 
 export type OptionChain = OptionChainRow;

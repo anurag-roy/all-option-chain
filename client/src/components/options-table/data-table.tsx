@@ -30,6 +30,7 @@ export const DataTable = memo(function DataTable({ data, emptyMessage, summaryTe
   const table = useReactTable({
     data,
     columns: columns as ColumnDef<OptionChainRow>[],
+    getRowId: (row) => String(row.instrumentToken),
     getCoreRowModel: getCoreRowModel(),
     onSortingChange: setSorting,
     onColumnFiltersChange: setColumnFilters,

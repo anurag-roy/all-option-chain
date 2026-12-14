@@ -3,14 +3,14 @@ const FREEZE_START_MS = (15 * 3600 + 35 * 60 + 1) * 1000;
 const FREEZE_END_MS = (15 * 3600 + 40 * 60) * 1000;
 
 /** Daily underlying-price freeze, independent of the selected chain filter. */
-export class ClosingSession {
+export class ClosingSession<Price = number> {
   private day: string | null = null;
-  private frozenLtps = new Map<string, number>();
+  private frozenLtps = new Map<string, Price>();
 
   getPrices(
-    liveLtps: ReadonlyMap<string, number>,
+    liveLtps: ReadonlyMap<string, Price>,
     now = new Date()
-  ): { ltps: ReadonlyMap<string, number>; frozen: boolean } {
+  ): { ltps: ReadonlyMap<string, Price>; frozen: boolean } {
     // IST has no daylight-saving changes; use UTC accessors to ignore the host timezone.
     const indiaTime = new Date(now.getTime() + IST_OFFSET_MS);
     const timeMs =

@@ -7,7 +7,10 @@ export const OptionsTable = memo(function OptionsTable() {
 
   const allRows = useMemo(() => Object.values(optionChainData), [optionChainData]);
 
-  const data = useMemo(() => allRows.filter((row) => row.sellValue >= entryValue), [allRows, entryValue]);
+  const data = useMemo(
+    () => allRows.filter((row) => (row.selectionScoreHeld?.sellValue ?? row.sellValue) >= entryValue),
+    [allRows, entryValue]
+  );
 
   const emptyMessage = useMemo(() => {
     if (allRows.length === 0 && rowCount === 0) {

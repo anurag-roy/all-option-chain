@@ -1,4 +1,5 @@
-import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import type { OptionSelectionAudit } from '@shared/types/option-selection';
+import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type { Exchange } from 'kiteconnect-ts';
 
 export const instrumentsTable = sqliteTable(
@@ -91,3 +92,14 @@ export const gsecCurveSeedStateTable = sqliteTable('gsec_curve_seed_state', {
   attemptedAt: text().notNull(),
   error: text(),
 });
+
+export const optionSelectionSnapshotsTable = sqliteTable(
+  'option_selection_snapshots',
+  {
+    expiry: text().notNull(),
+    tradingsymbol: text().notNull(),
+    calculatedAt: text().notNull(),
+    payload: text({ mode: 'json' }).$type<OptionSelectionAudit>().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.expiry, table.tradingsymbol, table.calculatedAt] })]
+);

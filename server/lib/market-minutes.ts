@@ -103,6 +103,34 @@ function getMarketCloseMinutes(date: Date): number {
   return dateStr < EXTENDED_SESSION_EFFECTIVE_DATE ? LEGACY_MARKET_CLOSE_MINUTES : MARKET_CLOSE_MINUTES;
 }
 
+export function getMarketSession(now: Date) {
+  const local = new TZDate(now, INDIA_TIMEZONE);
+  const day = format(local, 'yyyy-MM-dd');
+  const openAt = +new Date(`${day}T09:15:00+05:30`);
+  const closeAt = openAt + (getMarketCloseMinutes(local) - MARKET_OPEN_MINUTES) * 60_000;
+  return { day, openAt, active: +now >= openAt && +now <= closeAt && isTradingDay(local) };
+}
+
+export function countTradingSessions(expiry: string, day: string): number {
+  if (expiry >= day) return 0;
+  const start = new TZDate(`${expiry}T00:00:00+05:30`, INDIA_TIMEZONE);
+  const end = new TZDate(`${day}T00:00:00+05:30`, INDIA_TIMEZONE);
+  return eachDayOfInterval({ start: addDays(start, 1), end }).filter(isTradingDay).length;
+}
+
+/** NSE stock derivatives expire on the last Tuesday, adjusted for trading holidays. */
+export function previousStockExpiry(day: string): string {
+  const date = new TZDate(`${day}T00:00:00+05:30`, INDIA_TIMEZONE);
+  function monthExpiry(month: number) {
+    let last = new TZDate(date.getFullYear(), month + 1, 0, INDIA_TIMEZONE);
+    last = addDays(last, -((last.getDay() + 5) % 7));
+    while (!isTradingDay(last)) last = addDays(last, -1);
+    return format(last, 'yyyy-MM-dd');
+  }
+  const thisMonth = monthExpiry(date.getMonth());
+  return thisMonth < day ? thisMonth : monthExpiry(date.getMonth() - 1);
+}
+
 function getFullTradingDayMinutes(date: Date): number {
   return getMarketCloseMinutes(date) - MARKET_OPEN_MINUTES;
 }

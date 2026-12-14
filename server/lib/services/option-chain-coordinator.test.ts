@@ -9,6 +9,9 @@ const mocks = vi.hoisted(() => ({
   options: vi.fn(),
   futures: vi.fn(),
   subscriptions: vi.fn(),
+  storeScores: vi.fn(),
+  readScores: vi.fn(),
+  settlementPrices: new Map<string, number>(),
   minutes: 100,
   tick: undefined as ((tick: any) => void) | undefined,
 }));
@@ -24,6 +27,22 @@ vi.mock('@server/lib/services/instrument-catalog', () => ({
   getFuturesForName: mocks.futures,
 }));
 vi.mock('@server/lib/services/kite', () => ({ getFullQuotes: mocks.quotes }));
+vi.mock('@server/lib/services/option-selection-store', () => ({
+  storeOptionScores: mocks.storeScores,
+  readLatestOptionScores: mocks.readScores,
+}));
+vi.mock('@server/lib/services/stock-expiry-settlements', () => ({
+  settlementReportUrl: () => 'https://example.test/settlement.csv',
+  StockExpirySettlements: class {
+    forSession() {
+      return {
+        expiry: '2026-09-29',
+        sessionsElapsed: 4,
+        report: { prices: mocks.settlementPrices, fetchedAt: '2026-10-27T04:00:00Z' },
+      };
+    }
+  },
+}));
 vi.mock('@server/lib/services/market-minutes-cache', () => ({
   marketMinutesCache: {
     initializeRuntimeCache: vi.fn(),
@@ -35,7 +54,13 @@ vi.mock('@server/lib/services/margin-book', () => ({
   marginBook: {
     markPending: vi.fn(),
     refresh: vi.fn(),
-    getMargin: () => ({ status: 'ready', margin: 10_000, price: 0.5, quantity: 100 }),
+    getMargin: () => ({
+      status: 'ready',
+      margin: 10_000,
+      price: 0.5,
+      quantity: 100,
+      updatedAt: Date.now(),
+    }),
   },
 }));
 vi.mock('@server/lib/services/market-data', () => ({
@@ -44,6 +69,7 @@ vi.mock('@server/lib/services/market-data', () => ({
     disconnect: vi.fn(),
     setSubscriptions: mocks.subscriptions,
     getSubscribedTokens: () => new Set(),
+    isConnected: () => true,
     onTick: (handler: typeof mocks.tick) => {
       mocks.tick = handler;
       return () => {
@@ -114,6 +140,8 @@ beforeEach(async () => {
   vi.clearAllMocks();
   mocks.minutes = 100;
   mocks.subscriptions.mockReset();
+  mocks.readScores.mockResolvedValue([]);
+  mocks.settlementPrices.clear();
   mocks.equity.mockResolvedValue(instrument(1, 'EQ', 0));
   mocks.options.mockResolvedValue(options);
   mocks.futures.mockResolvedValue([instrument(2, 'FUT', 0)]);
@@ -136,7 +164,9 @@ beforeEach(async () => {
   mocks.quotes
     .mockReset()
     .mockImplementation(async (keys: string[]) =>
-      Object.fromEntries(keys.filter((key) => quotes[key]).map((key) => [key, quotes[key]]))
+      Object.fromEntries(
+        keys.filter((key) => quotes[key]).map((key) => [key, { timestamp: '2026-10-27 09:30:00', ...quotes[key] }])
+      )
     );
   coordinator = new OptionChainCoordinator();
   await coordinator.init();
@@ -262,6 +292,77 @@ describe('closing-session option-chain protection', () => {
 afterEach(async () => {
   await coordinator.shutdown();
   vi.useRealTimers();
+});
+
+describe('option selection scoring', () => {
+  it('uses the current chain inputs, freezes cash observations and holds the last complete score after close', async () => {
+    mocks.settlementPrices.set('TEST', 98);
+    vi.setSystemTime(new Date('2026-10-27T15:35:00.500+05:30'));
+    await coordinator.applyFilter({ ...filter, sdMultiplier: 0 });
+    const before = coordinator.getSnapshot()[15]!;
+    expect(before.selectionScore).toMatchObject({
+      status: 'complete',
+      rvPct: before.returnValue,
+      absoluteDelta: Math.abs(before.delta),
+      trueSd: before.strikePosition / before.sigmaXI,
+      sdm: 1,
+      idm: 0,
+    });
+    await vi.advanceTimersByTimeAsync(500);
+    equityTick(103);
+    await vi.advanceTimersByTimeAsync(500);
+    const frozen = coordinator.getSnapshot()[15]!.selectionScore!;
+    expect(frozen.trueSd).toBe(before.selectionScore?.trueSd);
+    expect(frozen.idm).toBe(0);
+    expect(frozen.movementInputs).toEqual({
+      cashPrice: 100,
+      previousClose: 100,
+      expirySettlement: 98,
+      expirySettlementDate: '2026-09-29',
+      sessionsElapsed: 4,
+      frozen: true,
+    });
+
+    vi.setSystemTime(new Date('2026-10-27T15:40:01+05:30'));
+    optionTick(15, 10, 0);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(coordinator.getSnapshot()[15]).toMatchObject({
+      bid: 0,
+      selectionScore: frozen,
+      selectionScoreHeld: { buyerPrice: before.bid, sellValue: before.sellValue },
+    });
+    const saved = mocks.storeScores.mock.calls.flatMap(([snapshots]) => snapshots);
+    expect(saved).toContainEqual(
+      expect.objectContaining({
+        tradingsymbol: before.tradingsymbol,
+        calculatedAt: frozen.calculatedAt,
+        payload: expect.objectContaining({
+          inputs: expect.objectContaining({ cashPrice: 100, expirySettlement: 98 }),
+          details: expect.objectContaining({ frozen: true }),
+        }),
+      })
+    );
+  });
+
+  it('flags missing official close and a changed bid with an unmatched margin as incomplete', async () => {
+    mocks.settlementPrices.set('TEST', 98);
+    delete quotes['NSE:TESTEQ0']!.ohlc;
+    await coordinator.applyFilter(filter);
+    expect(coordinator.getSnapshot()[15]?.selectionScore).toMatchObject({
+      status: 'incomplete',
+      idm: null,
+      total: null,
+      movementInputs: { previousClose: null, expirySettlement: 98 },
+    });
+
+    optionTick(15, 10, 1.5);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(coordinator.getSnapshot()[15]).toMatchObject({
+      returnValue: 0.45,
+      marginStatus: 'loading',
+      selectionScore: { status: 'incomplete', rvPct: null, total: null },
+    });
+  });
 });
 
 describe('live option-chain membership', () => {

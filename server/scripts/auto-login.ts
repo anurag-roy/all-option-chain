@@ -128,7 +128,7 @@ export async function login(): Promise<void> {
     let requestToken: string = '';
 
     try {
-      const apiSessionUrl = `https://kite.trade/connect/login?api_key=${apiKey}`;
+      const apiSessionUrl = `https://kite.zerodha.com/connect/login?api_key=${apiKey}&v=3`;
 
       const apiSessionResponse = await fetchWithCookies(apiSessionUrl, {
         headers: {
